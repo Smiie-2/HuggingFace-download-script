@@ -48,8 +48,94 @@ function Get-RepoFiles {
     return $files
 }
 
-# Dry Run Test
-# $config = Get-Config
-$files = Get-RepoFiles -RepoId "nunchaku-ai/nunchaku-z-image-turbo"
-$files | ConvertTo-Json
+function Get-FileCategories {
+    param([array]$Files, [string]$ApiKey)
+    
+    $fileListJson = $Files | ConvertTo-Json
+    
+    $prompt = @"
+You are an expert in ComfyUI. Given this JSON list of files from a HuggingFace repository, categorize each file into its appropriate ComfyUI folder.
+Standard folders: checkpoints, loras, controlnet, vae, unet, diffusion_models, clip, clip_vision, embeddings.
+If a file shouldn't be downloaded (like README, .gitattributes, images), categorize it as 'ignore'.
+Respond ONLY with a valid JSON array of objects, with properties 'Path', 'Size', and 'Category'.
+Files:
+$fileListJson
+"@
 
+    $body = @{
+        contents = @(
+            @{ parts = @( @{ text = $prompt } ) }
+        )
+    } | ConvertTo-Json -Depth 10
+
+    Write-Host "Asking Gemini to categorize files..." -ForegroundColor Cyan
+    $response = Invoke-RestMethod -Uri "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.0-flash:generateContent?key=$ApiKey" -Method Post -ContentType "application/json" -Body $body
+    
+    $rawResponseText = $response.candidates[0].content.parts[0].text
+    # Extract JSON inside markdown blocks if present
+    if ($rawResponseText -match '(?s)```json\s*\n(.*?)\n```') {
+        $rawResponseText = $matches[1]
+    }
+    elseif ($rawResponseText -match '(?s)```\s*\n(.*?)\n```') {
+        $rawResponseText = $matches[1]
+    }
+    
+    return $rawResponseText | ConvertFrom-Json
+}
+
+# --- Main Logic ---
+
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$RepoId
+)
+
+$config = Get-Config
+$files = Get-RepoFiles -RepoId $RepoId
+if ($files.Count -eq 0) {
+    Write-Host "No files found." -ForegroundColor Red
+    exit
+}
+
+$categorized = Get-FileCategories -Files $files -ApiKey $config.GeminiApiKey
+
+# Group by category
+$grouped = $categorized | Group-Object -Property Category
+
+Write-Host "`nAvailable Categories:" -ForegroundColor Yellow
+for ($i = 0; $i -lt $grouped.Count; $i++) {
+    Write-Host "$($i+1). $($grouped[$i].Name) [$($grouped[$i].Group.Count) files]"
+}
+
+$catInput = Read-Host "Select categories by number (comma separated)"
+$selectedIndices = $catInput -split "," | ForEach-Object { [int]$_.Trim() - 1 }
+
+$filesToDownload = @()
+
+foreach ($index in $selectedIndices) {
+    $group = $grouped[$index]
+    Write-Host "`nFiles in $($group.Name):" -ForegroundColor Yellow
+    for ($j = 0; $j -lt $group.Group.Count; $j++) {
+        $f = $group.Group[$j]
+        Write-Host "$($j+1). $($f.Path) ($($f.Size))"
+    }
+    
+    $fileInput = Read-Host "Select files to download (comma separated, or 'all')"
+    if ($fileInput -eq 'all') {
+        $filesToDownload += $group.Group
+    }
+    else {
+        $fileIndices = $fileInput -split "," | ForEach-Object { [int]$_.Trim() - 1 }
+        foreach ($fi in $fileIndices) {
+            $filesToDownload += $group.Group[$fi]
+        }
+    }
+}
+
+foreach ($f in $filesToDownload) {
+    $dest = Join-Path $config.ModelsPath $f.Category
+    Write-Host "`nDownloading $($f.Path) to $dest..." -ForegroundColor Cyan
+    hf download $RepoId $f.Path --local-dir $dest
+}
+
+Write-Host "All downloads complete!" -ForegroundColor Green
