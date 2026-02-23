@@ -75,7 +75,7 @@ $fileListJson
 
     Write-Host "Asking Gemini to categorize files..." -ForegroundColor Cyan
     try {
-        $response = Invoke-RestMethod -Uri "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.0-flash:generateContent?key=$ApiKey" -Method Post -ContentType "application/json" -Body $body -ErrorAction Stop
+        $response = Invoke-RestMethod -Uri "https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=$ApiKey" -Method Post -ContentType "application/json" -Body $body -ErrorAction Stop
     }
     catch {
         Write-Host "Error calling Gemini API. Please check your API key in ~/.config/comfy-hf-downloader/config.json or check your network connection." -ForegroundColor Red
