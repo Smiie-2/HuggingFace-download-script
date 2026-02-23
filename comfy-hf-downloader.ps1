@@ -1,3 +1,8 @@
+param(
+    [Parameter(Mandatory = $true)]
+    [string]$RepoId
+)
+
 function Get-Config {
     $configDir = Join-Path $HOME ".config\comfy-hf-downloader"
     $configFile = Join-Path $configDir "config.json"
@@ -69,7 +74,14 @@ $fileListJson
     } | ConvertTo-Json -Depth 10
 
     Write-Host "Asking Gemini to categorize files..." -ForegroundColor Cyan
-    $response = Invoke-RestMethod -Uri "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.0-flash:generateContent?key=$ApiKey" -Method Post -ContentType "application/json" -Body $body
+    try {
+        $response = Invoke-RestMethod -Uri "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.0-flash:generateContent?key=$ApiKey" -Method Post -ContentType "application/json" -Body $body -ErrorAction Stop
+    }
+    catch {
+        Write-Host "Error calling Gemini API. Please check your API key in ~/.config/comfy-hf-downloader/config.json or check your network connection." -ForegroundColor Red
+        Write-Host "Error details: $_" -ForegroundColor Red
+        exit 1
+    }
     
     $rawResponseText = $response.candidates[0].content.parts[0].text
     # Extract JSON inside markdown blocks if present
@@ -84,11 +96,6 @@ $fileListJson
 }
 
 # --- Main Logic ---
-
-param(
-    [Parameter(Mandatory = $true)]
-    [string]$RepoId
-)
 
 $config = Get-Config
 $files = Get-RepoFiles -RepoId $RepoId
