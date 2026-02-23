@@ -115,7 +115,11 @@ for ($i = 0; $i -lt $grouped.Count; $i++) {
 }
 
 $catInput = Read-Host "Select categories by number (comma separated)"
-$selectedIndices = $catInput -split "," | ForEach-Object { [int]$_.Trim() - 1 }
+if ([string]::IsNullOrWhiteSpace($catInput)) {
+    Write-Host "No categories selected. Exiting." -ForegroundColor Yellow
+    exit
+}
+$selectedIndices = $catInput -split "," | Where-Object { $_.Trim() -ne '' } | ForEach-Object { [int]$_.Trim() - 1 }
 
 $filesToDownload = @()
 
@@ -128,13 +132,18 @@ foreach ($index in $selectedIndices) {
     }
     
     $fileInput = Read-Host "Select files to download (comma separated, or 'all')"
-    if ($fileInput -eq 'all') {
+    if ([string]::IsNullOrWhiteSpace($fileInput)) {
+        continue
+    }
+    elseif ($fileInput -eq 'all') {
         $filesToDownload += $group.Group
     }
     else {
-        $fileIndices = $fileInput -split "," | ForEach-Object { [int]$_.Trim() - 1 }
+        $fileIndices = $fileInput -split "," | Where-Object { $_.Trim() -ne '' } | ForEach-Object { [int]$_.Trim() - 1 }
         foreach ($fi in $fileIndices) {
-            $filesToDownload += $group.Group[$fi]
+            if ($fi -ge 0 -and $fi -lt $group.Group.Count) {
+                $filesToDownload += $group.Group[$fi]
+            }
         }
     }
 }
